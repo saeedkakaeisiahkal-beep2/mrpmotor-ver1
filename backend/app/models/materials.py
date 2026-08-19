@@ -73,6 +73,7 @@ class Product(Base, TenantMixin, TimestampMixin):
     name = Column(String(255), nullable=False)
     unit = Column(String(20), nullable=True)
     lead_time_days = Column(Integer, default=0)
+    production_line = Column(String(100), nullable=True)  # خط تولید - معادل شیت «نقشه_برنامه_روزانه»
 
     organization = relationship("Organization")
 

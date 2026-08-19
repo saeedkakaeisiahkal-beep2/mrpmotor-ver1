@@ -480,6 +480,29 @@ def import_mps_semi_finished(db: Session, org_id: str, wb, horizons: list[Planni
     db.commit()
 
 
+def import_production_lines(db: Session, org_id: str, wb, mapping: dict = DEFAULT_MAPPING) -> None:
+    """نگاشت محصول -> خط تولید، معادل شیت «نقشه_برنامه_روزانه» (برای گروه‌بندی برنامه تولید روزانه)."""
+    cfg = mapping.get("production_line_map_sheet")
+    if not cfg or cfg["sheet_name"] not in wb.sheetnames:
+        return
+    ws = wb[cfg["sheet_name"]]
+    cols = _header_index_map(ws, cfg["header_row"])
+    c = cfg["columns"]
+
+    products_by_code = {p.code: p for p in db.query(Product).filter(Product.organization_id == org_id).all()}
+    for row in ws.iter_rows(min_row=cfg["header_row"] + 1, values_only=True):
+        code = row[cols[c["product_code"]]] if c["product_code"] in cols else None
+        if not code:
+            continue
+        product = products_by_code.get(str(code).strip())
+        if not product:
+            continue
+        line = row[cols[c["production_line"]]] if c.get("production_line") in cols else None
+        if line:
+            product.production_line = str(line).strip()
+    db.commit()
+
+
 def import_full_excel(db: Session, org_id: str, file_path: str, mapping: dict = DEFAULT_MAPPING) -> dict:
     """نقطه ورود اصلی: کل فایل اکسل یک سازمان را با نگاشت داده‌شده وارد می‌کند."""
     wb = openpyxl.load_workbook(file_path, data_only=True, read_only=True)
@@ -493,6 +516,7 @@ def import_full_excel(db: Session, org_id: str, file_path: str, mapping: dict = 
     import_inventory(db, org_id, wb, materials_by_row, mapping)
     import_incoming_orders(db, org_id, wb, horizons, mapping)
     import_mps_semi_finished(db, org_id, wb, horizons, mapping)
+    import_production_lines(db, org_id, wb, mapping)
     import_demand_signal(db, org_id, wb, mapping)
     import_finished_goods_inventory(db, org_id, wb, mapping)
 

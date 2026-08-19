@@ -122,4 +122,10 @@ DEFAULT_MAPPING = {
         "first_month_col_index": 5,
         "month_count": 36,
     },
+    "production_line_map_sheet": {
+        # نگاشت محصول -> خط تولید - معادل شیت «نقشه_برنامه_روزانه»
+        "sheet_name": "نقشه_برنامه_روزانه",
+        "header_row": 2,
+        "columns": {"product_code": "کد محصول", "production_line": "خط تولید"},
+    },
 }

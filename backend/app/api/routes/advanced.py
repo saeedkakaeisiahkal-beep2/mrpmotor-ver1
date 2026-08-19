@@ -493,3 +493,90 @@ def critical_daily_coverage_summary(
             entry["day_stockout"] = period.sequence
 
     return list(summary.values())
+
+
+# ==================== ماتریس کامل برنامه تولید روزانه (مطابق شیت «تحلیل_تولید_روزانه») ====================
+
+@router.get("/daily-production-matrix")
+def get_daily_production_matrix(
+    production_line: str | None = None,
+    db: Session = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
+):
+    """
+    ماتریس کامل برنامه تولید روزانه‌ی همه‌ی محصولات - دقیقاً معادل ساختار شیت
+    «تحلیل_تولید_روزانه»: هر محصول ۴ ردیف (تقاضا/تولید/صادراتی/موجودی پایان روز)
+    و ستون‌ها روزهای ۱ تا ۳۲، گروه‌بندی‌شده بر اساس خط تولید.
+    """
+    from app.models.materials import Product
+    from app.models.daily import DailyProductionPlan, DailyPeriod
+
+    periods = (
+        db.query(DailyPeriod)
+        .filter(DailyPeriod.organization_id == org_id)
+        .order_by(DailyPeriod.sequence)
+        .all()
+    )
+    period_ids_ordered = [p.id for p in periods]
+
+    products_query = db.query(Product).filter(Product.organization_id == org_id)
+    if production_line:
+        products_query = products_query.filter(Product.production_line == production_line)
+    products = products_query.order_by(Product.production_line, Product.code).all()
+
+    plans = (
+        db.query(DailyProductionPlan)
+        .filter(DailyProductionPlan.organization_id == org_id)
+        .all()
+    )
+    plans_by_product: dict[str, dict[str, DailyProductionPlan]] = {}
+    for pl in plans:
+        plans_by_product.setdefault(pl.product_id, {})[pl.daily_period_id] = pl
+
+    matrix = []
+    for product in products:
+        product_plans = plans_by_product.get(product.id, {})
+        if not product_plans:
+            continue  # این محصول در ماه جاری MPS ندارد
+
+        days = []
+        for pid in period_ids_ordered:
+            row = product_plans.get(pid)
+            days.append(
+                {
+                    "daily_period_id": pid,
+                    "demand": row.planned_demand if row else 0,
+                    "production": (row.planned_production if row and row.planned_production is not None else (row.planned_demand if row else 0)),
+                    "export": row.export_production if row else 0,
+                    "end_inventory": row.end_of_day_inventory if row else 0,
+                    "is_manual": bool(row.is_manual_override) if row else False,
+                }
+            )
+
+        matrix.append(
+            {
+                "product_id": product.id,
+                "product_code": product.code,
+                "product_name": product.name,
+                "production_line": product.production_line or "بدون خط تعریف‌شده",
+                "days": days,
+            }
+        )
+
+    return {
+        "periods": [{"id": p.id, "sequence": p.sequence, "date": p.date} for p in periods],
+        "products": matrix,
+    }
+
+
+@router.get("/production-lines")
+def list_production_lines(db: Session = Depends(get_db), org_id: str = Depends(get_current_org_id)):
+    from app.models.materials import Product
+
+    lines = (
+        db.query(Product.production_line)
+        .filter(Product.organization_id == org_id, Product.production_line.isnot(None))
+        .distinct()
+        .all()
+    )
+    return sorted({l[0] for l in lines if l[0]})
